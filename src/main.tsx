@@ -961,6 +961,13 @@ function App() {
                 <h2>Spotify</h2>
                 {spotifyForm}
               </section>
+              <section className="section">
+                <h2>Connect Surge</h2>
+                <p className="hint">Copy this private key into Surge’s provider settings to send its music queue and chat requests to this Encore player. {s.secureStorage ? "The key is saved with Encore’s operating-system encrypted data." : "OS secure storage is unavailable, so this key will change when Encore restarts; copy it again after each restart."}</p>
+                <Button variant="secondary" disabled={!s.surgeBridgeReady} onClick={() => send({ type: "copySurgeToken" })}>
+                  <Copy size={16} /> Copy Surge connection key
+                </Button>
+              </section>
               <DiscordSettings state={s} busy={busy} send={send} />
               <section className="section">
                 <h2>Request rules</h2>

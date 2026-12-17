@@ -43,6 +43,7 @@ import { Playlists } from "../src/core/playlists";
 import { Queue } from "../src/core/queue";
 import { Store } from "./store";
 import { Providers } from "./providers";
+import { isSurgeBridgeAuthorised, SurgeBridgeCommandSchema } from "./surge-bridge";
 import { playSpotify } from "./spotify-playback";
 import { StreamerBot } from "./streamerbot";
 import { origin, trustedFrame, safeMessage } from "./security";
@@ -66,6 +67,7 @@ let discord: DiscordPresence | undefined;
 const logs: string[] = [];
 const clients = new Set<ServerResponse>();
 const playerToken = randomBytes(32).toString("hex");
+let surgeToken = "";
 const root = resolve(__dirname, "../dist");
 let chain = Promise.resolve();
 let spotifyDevice = "",
@@ -97,6 +99,7 @@ function snapshot(): Snapshot {
     error,
     logs,
     secureStorage: secure,
+    surgeBridgeReady: !!surgeToken,
     overlayUrl: origin + "/overlay.html",
     dataPath: store.directory,
     appVersion: app.getVersion(),
@@ -145,6 +148,7 @@ function persistSecrets() {
     access: providers.access,
     refresh: providers.refresh,
     expires: providers.expires,
+    surgeToken,
   });
   const path = join(store.directory, "secrets.bin");
   writeFileSync(path + ".tmp", safeStorage.encryptString(data), {
@@ -587,6 +591,10 @@ async function command(c: Command) {
     case "copyRedirectUri":
       clipboard.writeText(origin + "/callback");
       break;
+    case "copySurgeToken":
+      if (!surgeToken) throw Error("The Surge connection key is not ready. Restart Encore and try again.");
+      clipboard.writeText(surgeToken);
+      break;
     case "copyOverlayUrl":
       overlayAppearance(queue.state.settings, c.presetId);
       clipboard.writeText(overlayUrl(origin + "/overlay.html", c.presetId));
@@ -686,6 +694,30 @@ async function command(c: Command) {
     }
   }
   save();
+}
+const surgeEvents = new Map<string, number>();
+function surgeAuthorised(req: import("node:http").IncomingMessage) {
+  return isSurgeBridgeAuthorised(surgeToken, req.headers.authorization, req.headers.origin);
+}
+async function readJsonBody(req: import("node:http").IncomingMessage, maximum: number) {
+  let body = "";
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > maximum) throw Error("Request body is too large.");
+  }
+  return JSON.parse(body);
+}
+function hasSeenSurgeEvent(eventId: string | undefined) {
+  if (!eventId) return false;
+  const now = Date.now();
+  for (const [id, time] of surgeEvents) if (now - time > 86_400_000) surgeEvents.delete(id);
+  return surgeEvents.has(eventId);
+}
+function rememberSurgeEvent(eventId: string | undefined) {
+  if (!eventId) return;
+  const now = Date.now();
+  surgeEvents.set(eventId, now);
+  if (surgeEvents.size > 5000) surgeEvents.delete(surgeEvents.keys().next().value!);
 }
 const server = createServer(async (req, res) => {
   try {
@@ -803,6 +835,107 @@ const server = createServer(async (req, res) => {
             emit();
           }
         });
+      res.writeHead(204).end();
+      return;
+    }
+    if (url.pathname === "/surge/state") {
+      if (req.method !== "GET") {
+        res.writeHead(405).end();
+        return;
+      }
+      if (!surgeAuthorised(req)) {
+        res.writeHead(403).end();
+        return;
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({
+        current: queue.current,
+        queue: queue.state.queue.slice(0, 100),
+        listening: queue.state.listening.slice(0, 100),
+        playing: queue.playing,
+        currentLane: queue.currentLane,
+        playbackGeneration: generation,
+        progress: playbackSample.generation === generation ? playbackSample : null,
+        spotify: providers.refresh ? spotifyStatus : "Disconnected",
+        youtubeConfigured: !!providers.youtubeKey,
+      }));
+      return;
+    }
+    if (req.method === "POST" && url.pathname === "/surge/command") {
+      if (!surgeAuthorised(req)) {
+        res.writeHead(403).end();
+        return;
+      }
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] ?? "")) {
+        res.writeHead(415).end();
+        return;
+      }
+      let parsed: z.infer<typeof SurgeBridgeCommandSchema>;
+      try {
+        parsed = SurgeBridgeCommandSchema.parse(await readJsonBody(req, 128 * 1024));
+      } catch {
+        res.writeHead(400).end();
+        return;
+      }
+      await serial(async () => {
+        const eventId = "eventId" in parsed ? parsed.eventId : undefined;
+        if (hasSeenSurgeEvent(eventId)) return;
+        switch (parsed.type) {
+          case "request": {
+            const track = await providers.resolve(parsed.input, parsed.user);
+            if (!queue.add(track, parsed.eventId)) return;
+            break;
+          }
+          case "listen":
+            queue.listen(await providers.resolve(parsed.input, "Streamer"));
+            break;
+          case "listenMany": {
+            const tracks = await Promise.all(parsed.inputs.map(input => providers.resolve(input, "Streamer")));
+            if (queue.state.listening.length + tracks.length > 10000) throw Error("Listening queue is full.");
+            if (tracks.some(track => queue.state.banned.includes(key(track)))) throw Error("A requested track is banned.");
+            queue.state.listening.push(...tracks);
+            break;
+          }
+          case "play":
+            if (!queue.current) await advance();
+            else if (!queue.playing) await start(true);
+            break;
+          case "pause":
+            await pause();
+            break;
+          case "skip":
+            await advance();
+            break;
+          case "clearListening":
+            queue.state.listening = [];
+            break;
+          case "remove": {
+            if (queue.current && key(queue.current) === parsed.key) {
+              await advance();
+              break;
+            }
+            queue.state.queue = queue.state.queue.filter(track => key(track) !== parsed.key);
+            queue.state.listening = queue.state.listening.filter(track => key(track) !== parsed.key);
+            queue.state.base = queue.state.base.filter(track => key(track) !== parsed.key);
+            break;
+          }
+          case "move": {
+            const requestIndex = queue.state.queue.findIndex(track => key(track) === parsed.key);
+            if (requestIndex >= 0) {
+              queue.reorder(requestIndex, requestIndex + parsed.direction);
+              break;
+            }
+            const listeningIndex = queue.state.listening.findIndex(track => key(track) === parsed.key);
+            if (listeningIndex < 0) throw Error("That Encore track is no longer queued.");
+            const target = listeningIndex + parsed.direction;
+            if (target < 0 || target >= queue.state.listening.length) throw Error("That track cannot move further.");
+            queue.state.listening.splice(target, 0, queue.state.listening.splice(listeningIndex, 1)[0]);
+            break;
+          }
+        }
+        rememberSurgeEvent(eventId);
+        save();
+      }, true);
       res.writeHead(204).end();
       return;
     }
@@ -1021,6 +1154,7 @@ if (!app.requestSingleInstanceLock()) {
               access: z.string(),
               refresh: z.string(),
               expires: z.number(),
+              surgeToken: z.string().optional().default(""),
             })
             .parse(
               JSON.parse(
@@ -1034,6 +1168,7 @@ if (!app.requestSingleInstanceLock()) {
           providers.access = data.access;
           providers.refresh = data.refresh;
           providers.expires = data.expires;
+          surgeToken = data.surgeToken;
         } catch {
           error =
             "Stored credentials could not be unlocked. Enter them again in Setup.";
@@ -1042,6 +1177,10 @@ if (!app.requestSingleInstanceLock()) {
       if (!secure)
         error =
           "OS secure storage is unavailable. Credentials will only last for this session.";
+      if (!surgeToken) {
+        surgeToken = randomBytes(32).toString("hex");
+        persistSecrets();
+      }
       bot = new StreamerBot(
         (status) => {
           streamerbot = status;

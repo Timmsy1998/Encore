@@ -13,6 +13,7 @@ async function boot(page: Page, setup = false, updateReady = false) {
     error: "",
     logs: [],
     secureStorage: false,
+    surgeBridgeReady: false,
     overlayUrl: "http://127.0.0.1:17843/overlay.html",
     dataPath: "Development fixture",
     appVersion: "1.0.0",

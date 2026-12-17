@@ -22,6 +22,14 @@ If a previously working Spotify device goes offline, pressing Play recreates Enc
 
 Windows packages use Castlabs Electron for Widevine support and need VMP signing. See [release setup](RELEASE.md#signing).
 
+## Connecting Surge
+
+Encore can act as Surge's music engine. Both apps must run on the same Windows computer. In Encore, open **Settings → Connect Surge** and copy the connection key. In Surge, open **Settings → Provider configuration**, save that key as the **Encore connection key**, then open **Music** and start Encore. Surge stores the key in Windows Credential Manager. Encore stores its copy in OS-encrypted storage; if Encore reports secure storage unavailable, its key lasts only until Encore exits, so copy and replace it in Surge after each restart.
+
+When connected, Spotify and YouTube audio play in Encore's dedicated player. Surge searches and imports tracks, displays Encore's current track and queue, and sends playback controls to Encore. Its custom Twitch chatbot command can add a viewer's song title or Spotify/YouTube link to Encore's request queue. Create the command under **Twitch → Chat commands**, choose **Add a song request to Encore**, and set its cooldown to at least five seconds. Configure Surge's Twitch bot connection and the command itself in Surge. Viewer requests use Encore's existing request checks and queue limits.
+
+Surge talks to Encore through a separate bearer key on Encore's `127.0.0.1:17843` loopback server. The bridge accepts only the Surge state and music-command routes, rejects browser-origin requests, bounds input and request size, and does not expose Spotify tokens to Surge's webview. It is not a network or remote-control API. If Encore is stopped, Surge shows the disconnected state and does not start its embedded players; start Encore to resume control. Re-copy the key in Encore and replace Surge's saved key if the connection is rejected.
+
 ## Search and imports
 
 In-app searches in Queue, Listening, Setup and saved playlists show results from both Spotify and YouTube before adding anything. Each result shows its platform, artist and duration. Choose **Add** for the version you want; you can add multiple results. Provider failures appear beside any available results. Search needs a connected Spotify account and/or a configured YouTube Data API key. Explicit track links add the chosen track directly.

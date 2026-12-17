@@ -134,6 +134,7 @@ export type Snapshot = SavedState & {
   error: string;
   logs: string[];
   secureStorage: boolean;
+  surgeBridgeReady: boolean;
   overlayUrl: string;
   dataPath: string;
   appVersion: string;
@@ -189,6 +190,7 @@ export const CommandSchema = z.discriminatedUnion("type", [
       "diagnostics",
       "copyImport",
       "copyRedirectUri",
+      "copySurgeToken",
       "checkImport",
       "checkUpdates",
       "installUpdate",
