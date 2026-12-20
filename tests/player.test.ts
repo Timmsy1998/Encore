@@ -141,6 +141,57 @@ it("switches providers using one playback intent and pauses the other source", a
   expect(p.yt.loadVideoById).toHaveBeenLastCalledWith("youtube002");
   expect(p.yt.loadVideoById).toHaveBeenCalledTimes(2);
 });
+const spotifyState = {
+  current: { source: "spotify", id: "spotify001" },
+  playing: true, generation: 2, volume: 70, spotifyConnected: true,
+};
+function spotifySample(position: number, paused = false, id = "spotify001") {
+  return { paused, position, duration: 10000, track_window: { current_track: { id } } };
+}
+
+it.each([[10000], [9950], [9300, 0]])("advances once after Spotify pauses at %i ms", async (...positions) => {
+  const p = await player(spotifyState);
+  p.listeners.player_state_changed(spotifySample(9100));
+  for (const position of positions) p.listeners.player_state_changed(spotifySample(position, true));
+  await p.flush();
+  expect(p.events.filter(e => e.event === "ended")).toHaveLength(1);
+  expect(p.sdk.pause).not.toHaveBeenCalled();
+  p.sdk.getCurrentState.mockResolvedValue(spotifySample(0, true));
+  p.sample();
+  await p.flush();
+  expect(p.events.filter(e => e.event === "ended")).toHaveLength(1);
+});
+
+it("ignores Spotify pauses mid-song and stale terminal positions before playback starts", async () => {
+  const p = await player(spotifyState);
+  for (const sample of [spotifySample(10000, true), spotifySample(4000), spotifySample(4000, true), spotifySample(0, true)])
+    p.listeners.player_state_changed(sample);
+  await p.flush();
+  expect(p.events.some(e => e.event === "ended")).toBe(false);
+});
+
+it("keeps sampling after a transient Spotify read failure near the end", async () => {
+  const p = await player(spotifyState);
+  p.listeners.player_state_changed(spotifySample(9300));
+  p.sdk.getCurrentState.mockRejectedValueOnce(Error("temporary")).mockResolvedValue(spotifySample(0, true));
+  p.sample();
+  await p.flush();
+  p.sample();
+  await p.flush();
+  expect(p.events.some(e => e.event === "not_ready")).toBe(false);
+  expect(p.events.filter(e => e.event === "ended")).toHaveLength(1);
+});
+
+it("reports persistent Spotify read failures only after three consecutive failures", async () => {
+  const p = await player(spotifyState);
+  p.sdk.getCurrentState.mockRejectedValue(Error("offline"));
+  for (let i = 1; i <= 4; i++) {
+    p.sample();
+    await p.flush();
+    expect(p.events.filter(e => e.event === "not_ready")).toHaveLength(i >= 3 ? 1 : 0);
+  }
+});
+
 it("deduplicates Spotify endings and discards a completion after a provider switch", async () => {
   const p = await player();
   const spotify = {
@@ -171,7 +222,7 @@ it("deduplicates Spotify endings and discards a completion after a provider swit
       }),
   );
   p.listeners.player_state_changed(sample(false, 9900));
-  p.listeners.player_state_changed(sample(true, 0));
+  p.listeners.player_state_changed(spotifySample(0, false, "recommendation"));
   await p.change({
     ...spotify,
     current: { source: "youtube", id: "youtube002" },

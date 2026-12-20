@@ -13,6 +13,7 @@ let state = null,
   spotifyActive = false;
 let spotifyDeviceReady = false;
 let spotifyPrevious = null,
+  spotifyReadFailures = 0,
   observationTime = 0,
   endedGeneration = -1,
   observedGeneration = -1,
@@ -132,16 +133,17 @@ window.onSpotifyWebPlaybackSDKReady = () => {
   update();
 };
 function observeSpotify(sample) {
-  if (!sample || state?.current?.source !== "spotify" || !state.playing) {
+  if (state?.current?.source !== "spotify" || !state.playing) {
     spotifyPrevious = null;
     return;
   }
+  if (!sample || pendingEnd?.generation === state.generation || endedGeneration === state.generation) return;
   if (observedGeneration !== state.generation) {
     spotifyPrevious = null;
     observedGeneration = state.generation;
   }
   const previous = spotifyPrevious;
-  const elapsed = Date.now() - observationTime;
+  const elapsed = Math.min(Date.now() - observationTime, 1500);
   const track = sample.track_window.current_track;
   // The SDK can move to a recommended track automatically. Keep progression in main.
   const reachedEnd =
@@ -149,24 +151,36 @@ function observeSpotify(sample) {
     previous.track_window.current_track?.id === state.current.id &&
     !previous.paused &&
     previous.position + elapsed >= previous.duration - 1500;
-  if (
-    reachedEnd &&
-    (track?.id !== state.current.id || (sample.paused && sample.position === 0))
-  ) {
+  // Spotify can stop at the duration (with rounding), or pause briefly before resetting to zero.
+  const stoppedAtEnd = sample.paused && sample.duration > 0 && sample.position >= sample.duration - 100;
+  if (reachedEnd && (track?.id !== state.current.id || stoppedAtEnd || (sample.paused && sample.position === 0))) {
     const observed = state;
+    spotifyPrevious = null;
+    if (sample.paused) {
+      spotifyActive = false;
+      ended(observed);
+      return;
+    }
     void spotify
       .pause()
-      .then(() => ended(observed))
-      .catch(() =>
-        report("not_ready", {
+      .then(() => {
+        if (observed.generation !== state?.generation) return;
+        spotifyActive = false;
+        ended(observed);
+      })
+      .catch(() => {
+        if (observed.generation !== state?.generation) return;
+        return report("not_ready", {
           message: "Spotify could not pause. Reconnect in Setup.",
-        }),
-      );
+        });
+      });
     return;
   }
   if (track?.id === state.current.id) {
-    spotifyPrevious = sample;
-    observationTime = Date.now();
+    if (!sample.paused || !reachedEnd || sample.position < sample.duration - 1500) {
+      spotifyPrevious = sample;
+      observationTime = Date.now();
+    }
     void report("progress", { position: sample.position / 1000, active: !sample.paused });
     if (!sample.paused) status.textContent = "Spotify · playing in Encore";
   }
@@ -290,7 +304,9 @@ async function update() {
   }
   updating = true;
   try {
-    state = await post("/player-state");
+    const next = await post("/player-state");
+    if (state?.generation !== next.generation || !next.playing) spotifyReadFailures = 0;
+    state = next;
     if (state.spotifyConnected) loadProvider("spotify");
     if (state.current?.source === "youtube") loadProvider("youtube");
     await connectSpotify();
@@ -340,7 +356,7 @@ async function update() {
       if (spotify) {
         await spotify.setVolume(state.volume / 100);
         if (!state.playing && spotifyActive) await spotify.pause();
-        spotifyActive = state.playing;
+        spotifyActive = state.playing && pendingEnd?.generation !== state.generation && endedGeneration !== state.generation;
       }
     }
   } catch {
@@ -384,10 +400,13 @@ function samplePlayback() {
     instance
       .getCurrentState()
       .then(sample => {
-        if (spotify === instance && state?.generation === generation) observeSpotify(sample);
+        if (spotify !== instance || state?.generation !== generation || !state.playing) return;
+        spotifyReadFailures = 0;
+        observeSpotify(sample);
       })
       .catch(() => {
-        if (spotify === instance && state?.generation === generation) return report("not_ready");
+        if (spotify === instance && state?.generation === generation && state.playing && ++spotifyReadFailures === 3)
+          return report("not_ready", { message: "Spotify playback state unavailable. Retry Play." });
       })
       .finally(() => { if (samplingSpotify === instance) samplingSpotify = null; });
   }
