@@ -83,6 +83,20 @@ The queue has All, Requests, Listening and Playlist filters, text search, reques
 
 The bottom transport provides play/pause, restart track, skip, favourite, volume/mute and seeking. Progress comes from the active provider player; seeking stays disabled until a matching playback sample arrives. Main checks the track and playback generation before a seek, so a stale slider cannot seek the next song.
 
+Spotify progress and seeking also accept a regional replacement when the SDK links it to the requested track. Sampling continues if the volume update fails.
+
+### Global playback shortcuts
+
+These shortcuts work while Encore is running, including when minimised or another app has focus.
+
+| Action | Media key | Keyboard |
+| --- | --- | --- |
+| Restart current track | Previous | Ctrl+Alt+F7 |
+| Play or pause | Play/Pause | Ctrl+Alt+F8 |
+| Skip to next track | Next | Ctrl+Alt+F9 |
+
+Restart requires the same progress sample as the seek bar. If another app owns a shortcut, check Diagnostics for unavailable keys and use the other binding. Encore releases the shortcuts on quit.
+
 Shuffle changes the upcoming stream playlist copy without changing saved songs or the current track. Turning it off restores saved order for a named playlist; direct URL imports retain their current order. Repeat is enabled by default. Turning it off removes the current base track from the rotation and lets remaining songs finish once. Requests and personal listening are never repeated. Reopening remains paused and restores an interrupted single-pass track.
 
 The redesigned workspace is checked in browser fixtures at 1440 × 900, 900 × 700 and 760 × 600. Real-account Spotify DRM playback and native YouTube placement on Windows still require Windows/account verification.

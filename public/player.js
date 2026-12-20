@@ -84,7 +84,7 @@ window.encoreSeek = async (expectedKey, expectedGeneration, position) => {
     const sample = await instance.getCurrentState();
     if (spotify !== instance || !spotifyDeviceReady || state.generation !== expectedGeneration ||
         state.current?.source + ":" + state.current?.id !== expectedKey ||
-        sample?.track_window?.current_track?.id !== state.current.id) return false;
+        !matchesSpotifyTrack(sample?.track_window?.current_track)) return false;
     await instance.seek(Math.round(position * 1000));
     spotifyPrevious = null;
   }
@@ -132,6 +132,12 @@ window.onSpotifyWebPlaybackSDKReady = () => {
   sdkReady = true;
   update();
 };
+// Spotify can substitute a market-specific recording for the requested track.
+function matchesSpotifyTrack(track) {
+  const id = state.current.id;
+  return [track, track?.linked_from].some(item =>
+    item?.id === id || item?.uri === "spotify:track:" + id);
+}
 function observeSpotify(sample) {
   if (state?.current?.source !== "spotify" || !state.playing) {
     spotifyPrevious = null;
@@ -144,16 +150,16 @@ function observeSpotify(sample) {
   }
   const previous = spotifyPrevious;
   const elapsed = Math.min(Date.now() - observationTime, 1500);
-  const track = sample.track_window.current_track;
+  const matches = matchesSpotifyTrack(sample.track_window.current_track);
   // The SDK can move to a recommended track automatically. Keep progression in main.
   const reachedEnd =
     previous &&
-    previous.track_window.current_track?.id === state.current.id &&
+    matchesSpotifyTrack(previous.track_window.current_track) &&
     !previous.paused &&
     previous.position + elapsed >= previous.duration - 1500;
   // Spotify can stop at the duration (with rounding), or pause briefly before resetting to zero.
   const stoppedAtEnd = sample.paused && sample.duration > 0 && sample.position >= sample.duration - 100;
-  if (reachedEnd && (track?.id !== state.current.id || stoppedAtEnd || (sample.paused && sample.position === 0))) {
+  if (reachedEnd && (!matches || stoppedAtEnd || (sample.paused && sample.position === 0))) {
     const observed = state;
     spotifyPrevious = null;
     if (sample.paused) {
@@ -176,7 +182,7 @@ function observeSpotify(sample) {
       });
     return;
   }
-  if (track?.id === state.current.id) {
+  if (matches) {
     if (!sample.paused || !reachedEnd || sample.position < sample.duration - 1500) {
       spotifyPrevious = sample;
       observationTime = Date.now();
@@ -354,9 +360,13 @@ async function update() {
       ytKey = "";
       if (ytReady) yt.pauseVideo();
       if (spotify) {
-        await spotify.setVolume(state.volume / 100);
         if (!state.playing && spotifyActive) await spotify.pause();
         spotifyActive = state.playing && pendingEnd?.generation !== state.generation && endedGeneration !== state.generation;
+        // Sampling must start even if volume control fails or stalls.
+        syncSampler();
+        void spotify.setVolume(state.volume / 100).catch(() => {
+          status.textContent = "Spotify volume unavailable.";
+        });
       }
     }
   } catch {

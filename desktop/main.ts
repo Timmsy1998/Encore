@@ -6,6 +6,7 @@ import {
   app,
   BrowserWindow,
   WebContentsView,
+  globalShortcut,
   ipcMain,
   safeStorage,
   shell,
@@ -695,6 +696,36 @@ async function command(c: Command) {
   }
   save();
 }
+function registerPlaybackShortcuts() {
+  const bindings = [
+    ["MediaPreviousTrack", "Ctrl+Alt+F7", "restart"],
+    ["MediaPlayPause", "Ctrl+Alt+F8", "toggle"],
+    ["MediaNextTrack", "Ctrl+Alt+F9", "skip"],
+  ] as const;
+  for (const [media, fallback, action] of bindings) {
+    let pending = false;
+    const run = () => {
+      if (quitting || pending || changingTrack) return;
+      pending = true;
+      void serial(() => {
+        if (quitting) return;
+        if (action === "restart") {
+          if (!queue.current || playbackSample.generation !== generation) return;
+          return command({ type: "seek", key: key(queue.current), generation, position: 0 });
+        }
+        return command({ type: action === "skip" ? "skip" : queue.playing ? "pause" : "play" });
+      }).finally(() => { pending = false; });
+    };
+    for (const accelerator of [media, fallback]) {
+      try {
+        if (globalShortcut.register(accelerator, run)) continue;
+      } catch {
+        // Some desktops do not support global media keys.
+      }
+      logs.unshift(`Global shortcut unavailable: ${accelerator}`);
+    }
+  }
+}
 const surgeEvents = new Map<string, number>();
 function surgeAuthorised(req: import("node:http").IncomingMessage) {
   return isSurgeBridgeAuthorised(surgeToken, req.headers.authorization, req.headers.origin);
@@ -1245,6 +1276,7 @@ if (!app.requestSingleInstanceLock()) {
           !process.env.PORTABLE_EXECUTABLE_FILE,
         emit,
       );
+      registerPlaybackShortcuts();
       createMain();
       tray = new Tray(
         nativeImage
@@ -1291,6 +1323,7 @@ const heartbeat = setInterval(() => {
 }, 25000);
 app.on("before-quit", () => {
   quitting = true;
+  globalShortcut.unregisterAll();
   clearInterval(heartbeat);
   updates?.stop();
   discord?.stop();

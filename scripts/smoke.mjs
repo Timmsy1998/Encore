@@ -238,6 +238,7 @@ try {
           cueVideoById(id) { this.id = id; this.pauseVideo(); }
           playVideo() { this.playback = 1; this.started = Date.now(); }
           pauseVideo() { this.playback = 2; }
+          seekTo(position) { this.lastSeek = position; this.started = Date.now() - position * 1000; }
           setVolume() {}
           getVideoData() { return { video_id: this.id }; }
           getPlayerState() { return this.playback; }
@@ -255,8 +256,19 @@ try {
       });
       await window.evaluate(() => window.encore.command({ type: "play" }));
       await expect.poll(() => playerValue("window.encoreSmokeYT?.getPlayerState()")).toBe(1);
+      const timeline = window.getByRole("slider", { name: "Playback position", exact: true });
+      await expect(timeline).toBeEnabled();
+      await expect.poll(async () => Number(await timeline.inputValue())).toBeGreaterThan(0);
+      await timeline.press("Home");
+      await expect.poll(() => playerValue("window.encoreSmokeYT.lastSeek")).toBe(0);
       await window.evaluate(() => window.encore.windowAction("minimize"));
       await expect.poll(async () => (await windowState()).minimised).toBe(true);
+      if (process.platform === "win32") {
+        const unavailable = await app.evaluate(({ globalShortcut }) =>
+          ["Ctrl+Alt+F7", "Ctrl+Alt+F8", "Ctrl+Alt+F9"].filter(key => !globalShortcut.isRegistered(key)));
+        const { logs } = await window.evaluate(() => window.encore.snapshot());
+        for (const key of unavailable) expect(logs).toContain(`Global shortcut unavailable: ${key}`);
+      }
       // The unthrottled sampler must keep reporting progress to main while minimised.
       const position = ((await window.evaluate(() => window.encore.snapshot())).progress?.position ?? 0);
       await expect.poll(async () => ((await window.evaluate(() => window.encore.snapshot())).progress?.position ?? 0), { timeout: 10000 })

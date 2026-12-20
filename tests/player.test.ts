@@ -453,6 +453,26 @@ it("does not poll a paused YouTube player", async () => {
   p.sample();
   expect(p.yt.getCurrentTime).not.toHaveBeenCalled();
 });
+it("keeps sampling and seeking a relinked Spotify track when volume control fails", async () => {
+  const p = await player();
+  await p.listeners.ready({ device_id: "encore-device" });
+  p.sdk.setVolume.mockRejectedValueOnce(Error("volume unavailable"));
+  await p.change({ ...spotifyState, current: { ...spotifyState.current, duration: 180 } });
+  const sample = {
+    position: 12000, duration: 180000, paused: false,
+    track_window: { current_track: { id: "local-edition", linked_from: { uri: "spotify:track:spotify001" } } },
+  };
+  p.sdk.getCurrentState.mockResolvedValue(sample);
+  p.sample();
+  await p.flush();
+  expect(p.events).toContainEqual(expect.objectContaining({ event: "progress", position: 12, generation: 2 }));
+  expect(await p.seek("spotify:spotify001", 2, 42)).toBe(true);
+  expect(p.sdk.seek).toHaveBeenCalledWith(42000);
+  p.listeners.player_state_changed({ ...sample, position: 179900 });
+  p.listeners.player_state_changed({ ...sample, position: 180000, paused: true });
+  expect(p.events.filter(event => event.event === "ended")).toHaveLength(1);
+});
+
 it("restarts Spotify progress sampling after pause and resume", async () => {
   const current = { source: "spotify", id: "spotify001", duration: 180 };
   const state = { current, playing: true, generation: 2, trackGeneration: 1, volume: 70, spotifyConnected: true };
