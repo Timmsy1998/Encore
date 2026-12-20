@@ -91,9 +91,9 @@ These shortcuts work while Encore is running, including when minimised or anothe
 
 | Action | Media key | Keyboard |
 | --- | --- | --- |
-| Restart current track | Previous | Ctrl+Alt+F7 |
-| Play or pause | Play/Pause | Ctrl+Alt+F8 |
-| Skip to next track | Next | Ctrl+Alt+F9 |
+| Restart current track | Previous | Ctrl+F7 |
+| Play or pause | Play/Pause | Ctrl+F8 |
+| Skip to next track | Next | Ctrl+F9 |
 
 Restart requires the same progress sample as the seek bar. If another app owns a shortcut, check Diagnostics for unavailable keys and use the other binding. Encore releases the shortcuts on quit.
 

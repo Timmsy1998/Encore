@@ -265,7 +265,7 @@ try {
       await expect.poll(async () => (await windowState()).minimised).toBe(true);
       if (process.platform === "win32") {
         const unavailable = await app.evaluate(({ globalShortcut }) =>
-          ["Ctrl+Alt+F7", "Ctrl+Alt+F8", "Ctrl+Alt+F9"].filter(key => !globalShortcut.isRegistered(key)));
+          ["Ctrl+F7", "Ctrl+F8", "Ctrl+F9"].filter(key => !globalShortcut.isRegistered(key)));
         const { logs } = await window.evaluate(() => window.encore.snapshot());
         for (const key of unavailable) expect(logs).toContain(`Global shortcut unavailable: ${key}`);
       }

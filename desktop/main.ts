@@ -698,9 +698,9 @@ async function command(c: Command) {
 }
 function registerPlaybackShortcuts() {
   const bindings = [
-    ["MediaPreviousTrack", "Ctrl+Alt+F7", "restart"],
-    ["MediaPlayPause", "Ctrl+Alt+F8", "toggle"],
-    ["MediaNextTrack", "Ctrl+Alt+F9", "skip"],
+    ["MediaPreviousTrack", "Ctrl+F7", "restart"],
+    ["MediaPlayPause", "Ctrl+F8", "toggle"],
+    ["MediaNextTrack", "Ctrl+F9", "skip"],
   ] as const;
   for (const [media, fallback, action] of bindings) {
     let pending = false;
