@@ -614,6 +614,32 @@ test("Discord presence is opt-in with a live preview, privacy controls and valid
   await expect(section.getByRole("switch", { name: "Share music on Discord" })).toBeChecked();
 });
 
+test("playback shortcuts prevent duplicates, persist changes and restore defaults", async ({ page }) => {
+  await boot(page);
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+  await settings.click();
+  const section = page.getByRole("region", { name: "Playback shortcuts" });
+  const skip = section.getByRole("combobox", { name: "Skip track" });
+  const save = section.getByRole("button", { name: "Save shortcuts" });
+  const media = section.getByRole("checkbox");
+  await expect(skip).toHaveValue("Ctrl+F9");
+  await skip.selectOption("Ctrl+F7");
+  await expect(save).toBeDisabled();
+  await expect(section.getByRole("alert")).toContainText("different shortcut");
+  await skip.selectOption("F10");
+  await media.uncheck();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.reload();
+  await settings.click();
+  await expect(skip).toHaveValue("F10");
+  await expect(media).not.toBeChecked();
+  await section.getByRole("button", { name: "Restore defaults" }).click();
+  await save.click();
+  await expect(skip).toHaveValue("Ctrl+F9");
+  await expect(media).toBeChecked();
+});
+
 test("progress updates playback widgets without replacing the library snapshot and ignores stale generations", async ({ page }) => {
   await boot(page);
   await page.evaluate(async () => {

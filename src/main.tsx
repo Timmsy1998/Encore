@@ -33,6 +33,7 @@ import * as Switch from "@radix-ui/react-switch";
 import { Button } from "./components/ui/button";
 import { Playback, Cover, Provider, Timeline, artwork, time } from "./Playback";
 import { DiscordSettings } from "./DiscordSettings";
+import { ShortcutSettings } from "./ShortcutSettings";
 import { WindowChrome } from "./WindowChrome";
 import { PlaybackHistory, songLink } from "./PlaybackHistory";
 import { SongSearch } from "./SongSearch";
@@ -969,6 +970,7 @@ function App() {
                 </Button>
               </section>
               <DiscordSettings state={s} busy={busy} send={send} />
+              <ShortcutSettings state={s} busy={busy} send={send} />
               <section className="section">
                 <h2>Request rules</h2>
                 <div className="form-grid">

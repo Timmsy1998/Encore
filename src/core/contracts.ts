@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { defaultShortcuts, ShortcutSchema } from "./shortcuts";
 export const TrackSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]{6,64}$/),
   source: z.enum(["youtube", "spotify"]),
@@ -60,6 +61,7 @@ export const SettingsSchema = z.object({
   discordDownloadButton: z.boolean().default(true),
   closeToTray: z.boolean().default(false),
   launchAtLogin: z.boolean().default(false),
+  shortcuts: ShortcutSchema.default(defaultShortcuts),
   setupStep: z.number().int().min(0).max(8).default(0),
   setupComplete: z.boolean().default(false),
   ...OverlayAppearanceSchema.shape,
@@ -143,6 +145,7 @@ export type Snapshot = SavedState & {
   updateStatus?: string;
   updateReady?: boolean;
   playbackGeneration?: number;
+  unavailableShortcuts?: string[];
   progress?: { position: number; observedAt: number; active: boolean } | null;
 };
 export const CommandSchema = z.discriminatedUnion("type", [

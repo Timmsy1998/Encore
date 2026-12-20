@@ -268,6 +268,17 @@ try {
           ["Ctrl+F7", "Ctrl+F8", "Ctrl+F9"].filter(key => !globalShortcut.isRegistered(key)));
         const { logs } = await window.evaluate(() => window.encore.snapshot());
         for (const key of unavailable) expect(logs).toContain(`Global shortcut unavailable: ${key}`);
+        if (!unavailable.includes("Ctrl+F9")) {
+          const setSkip = skip => window.evaluate(async skip => {
+            const { settings } = await window.encore.snapshot();
+            await window.encore.command({ type: "settings", settings: { shortcuts: { ...settings.shortcuts, skip } } });
+          }, skip);
+          const skipRegistered = () => app.evaluate(({ globalShortcut }) => globalShortcut.isRegistered("Ctrl+F9"));
+          await setSkip("");
+          expect(await skipRegistered()).toBe(false);
+          await setSkip("Ctrl+F9");
+          expect(await skipRegistered()).toBe(true);
+        }
       }
       // The unthrottled sampler must keep reporting progress to main while minimised.
       const position = ((await window.evaluate(() => window.encore.snapshot())).progress?.position ?? 0);

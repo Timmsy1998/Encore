@@ -1,5 +1,7 @@
 import * as electron from "electron";
 import { autoUpdater } from "electron-updater";
+import { PlaybackShortcuts } from "./shortcuts";
+import type { PlaybackAction } from "../src/core/shortcuts";
 import { Updates } from "./updates";
 import { DiscordPresence } from "./discord";
 import {
@@ -89,6 +91,7 @@ function snapshot(): Snapshot {
   return {
     ...queue.state,
     playbackGeneration: generation,
+    unavailableShortcuts: shortcuts.unavailable,
     progress: playbackSample.generation === generation ? playbackSample : null,
     current: queue.current,
     playing: queue.playing,
@@ -480,6 +483,7 @@ async function command(c: Command) {
         spotifyStatus = "Disconnected";
         providers.disconnect();
       }
+      if (c.settings.shortcuts) shortcuts.apply(next.shortcuts);
       queue.setRepeatBase(next.repeatBase);
       queue.state.settings = next;
       providers.clientId = next.clientId;
@@ -675,6 +679,7 @@ async function command(c: Command) {
       await pause();
       providers.disconnect();
       queue = new Queue(restored);
+      loadShortcuts();
       providers.clientId = restored.settings.clientId;
       queue.state.settings.launchAtLogin = false;
       app.setLoginItemSettings({ openAtLogin: false });
@@ -696,35 +701,23 @@ async function command(c: Command) {
   }
   save();
 }
-function registerPlaybackShortcuts() {
-  const bindings = [
-    ["MediaPreviousTrack", "Ctrl+F7", "restart"],
-    ["MediaPlayPause", "Ctrl+F8", "toggle"],
-    ["MediaNextTrack", "Ctrl+F9", "skip"],
-  ] as const;
-  for (const [media, fallback, action] of bindings) {
-    let pending = false;
-    const run = () => {
-      if (quitting || pending || changingTrack) return;
-      pending = true;
-      void serial(() => {
-        if (quitting) return;
-        if (action === "restart") {
-          if (!queue.current || playbackSample.generation !== generation) return;
-          return command({ type: "seek", key: key(queue.current), generation, position: 0 });
-        }
-        return command({ type: action === "skip" ? "skip" : queue.playing ? "pause" : "play" });
-      }).finally(() => { pending = false; });
-    };
-    for (const accelerator of [media, fallback]) {
-      try {
-        if (globalShortcut.register(accelerator, run)) continue;
-      } catch {
-        // Some desktops do not support global media keys.
-      }
-      logs.unshift(`Global shortcut unavailable: ${accelerator}`);
+const pendingShortcuts = new Set<PlaybackAction>();
+const shortcuts = new PlaybackShortcuts(globalShortcut, action => {
+  if (quitting || pendingShortcuts.has(action) || changingTrack) return;
+  pendingShortcuts.add(action);
+  void serial(() => {
+    if (quitting) return;
+    if (action === "restart") {
+      if (!queue.current || playbackSample.generation !== generation) return;
+      return command({ type: "seek", key: key(queue.current), generation, position: 0 });
     }
-  }
+    return command({ type: action === "skip" ? "skip" : queue.playing ? "pause" : "play" });
+  }).finally(() => pendingShortcuts.delete(action));
+});
+function loadShortcuts() {
+  shortcuts.apply(queue.state.settings.shortcuts, true);
+  for (const key of shortcuts.unavailable) logs.unshift("Global shortcut unavailable: " + key);
+  logs.splice(100);
 }
 const surgeEvents = new Map<string, number>();
 function surgeAuthorised(req: import("node:http").IncomingMessage) {
@@ -1276,7 +1269,7 @@ if (!app.requestSingleInstanceLock()) {
           !process.env.PORTABLE_EXECUTABLE_FILE,
         emit,
       );
-      registerPlaybackShortcuts();
+      loadShortcuts();
       createMain();
       tray = new Tray(
         nativeImage

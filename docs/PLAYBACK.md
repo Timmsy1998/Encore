@@ -87,7 +87,9 @@ Spotify progress and seeking also accept a regional replacement when the SDK lin
 
 ### Global playback shortcuts
 
-These shortcuts work while Encore is running, including when minimised or another app has focus.
+Open **Settings → Playback shortcuts** to change the global keys. Choose F1–F12 with or without modifiers, or select **Off** for an action. The media keys have a separate switch. Select **Save shortcuts** to apply changes immediately, including while Encore is minimised or another app has focus. To reset, select **Restore defaults** and save.
+
+The default shortcuts are listed below.
 
 | Action | Media key | Keyboard |
 | --- | --- | --- |
@@ -95,7 +97,7 @@ These shortcuts work while Encore is running, including when minimised or anothe
 | Play or pause | Play/Pause | Ctrl+F8 |
 | Skip to next track | Next | Ctrl+F9 |
 
-Restart requires the same progress sample as the seek bar. If another app owns a shortcut, check Diagnostics for unavailable keys and use the other binding. Encore releases the shortcuts on quit.
+Restart requires the same progress sample as the seek bar. If another app owns a new shortcut, Encore keeps your previous bindings. Keys unavailable at startup appear in Settings and Diagnostics. Save again to retry after releasing them in the other app. Encore releases the shortcuts on quit.
 
 Shuffle changes the upcoming stream playlist copy without changing saved songs or the current track. Turning it off restores saved order for a named playlist; direct URL imports retain their current order. Repeat is enabled by default. Turning it off removes the current base track from the rotation and lets remaining songs finish once. Requests and personal listening are never repeated. Reopening remains paused and restores an interrupted single-pass track.
 
